@@ -43,7 +43,7 @@
   <div id="err"></div>
 </div>
 
-<audio id="bgAudio" src="scream.mp3" loop preload="auto" playsinline webkit-playsinline x5-playsinline style="display:none"></audio>
+<audio id="bgAudio" src="scream.wav" loop preload="auto" playsinline webkit-playsinline x5-playsinline style="display:none"></audio>
 
 <script>
 /* 1. Блокировка ввода */
@@ -62,7 +62,7 @@ window.addEventListener('scroll', () => window.scrollTo(0,0));
 
 /* 2. Файлы и проверка звука */
 const FACE_URL = "face.jpg";
-const SOUND_URL = "scream.mp3";
+const SOUND_URL = "scream.wav";
 const screamAudio = document.getElementById("bgAudio");
 const errBox = document.getElementById("err");
 
