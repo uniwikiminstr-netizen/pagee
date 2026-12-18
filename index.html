@@ -53,54 +53,33 @@ document.addEventListener('touchmove', e => e.preventDefault(), {passive:false})
 document.addEventListener('wheel', e => e.preventDefault(), {passive:false});
 window.addEventListener('scroll', () => window.scrollTo(0,0));
 
-/* 2. Ловушка «назад» */
-function lockHistory(){
-  for (let i = 0; i < 50; i++) history.pushState({trap:Date.now()+i}, "", location.href);
-}
-lockHistory();
-window.addEventListener('popstate', () => {
-  lockHistory();
-  window.scrollTo(0,0);
-  const s = document.getElementById("scream");
-  if (s && !s.classList.contains("on")) triggerScream();
-});
-window.addEventListener('pageshow', () => {
-  lockHistory();
-  const s = document.getElementById("scream");
-  if (s && !s.classList.contains("on")) triggerScream();
-});
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === "visible") {
-    lockHistory();
-    const s = document.getElementById("scream");
-    if (s && !s.classList.contains("on")) triggerScream();
-  }
-});
-window.addEventListener('beforeunload', (e) => {
-  e.preventDefault();
-  e.returnValue = "";
-  return "";
-});
-
-/* 3. Внешние файлы вместо base64 */
+/* 2. Внешние файлы */
 const FACE_URL = "face.jpg";
 const SOUND_URL = "scream.mp3";
 
+/* 3. Аудио */
 let audioCtx = null;
 let SCREAM_BUF = null;
+let audioUnlocked = false;
 
 async function loadScream(){
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") await audioCtx.resume();
-  const res = await fetch(SOUND_URL);
+  const res = await fetch(SOUND_URL, {cache: "force-cache"});
+  if (!res.ok) throw new Error("HTTP " + res.status + " on " + SOUND_URL);
   const ab = await res.arrayBuffer();
   SCREAM_BUF = await audioCtx.decodeAudioData(ab);
 }
 
 async function playScream(){
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") await audioCtx.resume();
-  if (!SCREAM_BUF) await loadScream();
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === "suspended") {
+    try { await audioCtx.resume(); } catch(e){}
+  }
+  if (!SCREAM_BUF) {
+    try { await loadScream(); } catch(e) { console.error("decode error:", e); return; }
+  }
+  if (!SCREAM_BUF) return;
 
   const src = audioCtx.createBufferSource();
   src.buffer = SCREAM_BUF;
@@ -125,7 +104,32 @@ async function playScream(){
   try { navigator.vibrate && navigator.vibrate([260, 60, 260, 60, 700]); } catch(e){}
 }
 
-/* 4. Запуск */
+/* 4. Ловушка «назад» */
+function lockHistory(){
+  for (let i = 0; i < 50; i++) history.pushState({trap:Date.now()+i}, "", location.href);
+}
+lockHistory();
+
+function retriggerIfNeeded(){
+  lockHistory();
+  window.scrollTo(0,0);
+  if (!audioUnlocked) return;
+  const s = document.getElementById("scream");
+  if (s && !s.classList.contains("on")) triggerScream();
+}
+
+window.addEventListener('popstate', retriggerIfNeeded);
+window.addEventListener('pageshow', retriggerIfNeeded);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === "visible") retriggerIfNeeded();
+});
+window.addEventListener('beforeunload', (e) => {
+  e.preventDefault();
+  e.returnValue = "";
+  return "";
+});
+
+/* 5. Запуск скримера */
 function triggerScream(){
   const s = document.getElementById("scream");
   const img = document.getElementById("screamImg");
@@ -148,32 +152,46 @@ function triggerScream(){
   setTimeout(() => clearInterval(vibTimer), 30000);
 }
 
-/* 5. Старт по тапу */
+/* 6. Стартовый тап — синхронный разлок звука */
 const gate = document.getElementById("gate");
-gate.addEventListener("click", async () => {
+gate.addEventListener("click", () => {
   gate.remove();
 
+  /* Разлок звука строго синхронно в жесте */
   try {
-    if (document.documentElement.requestFullscreen) {
-      await document.documentElement.requestFullscreen();
-    }
-  } catch(e){}
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
 
-  try { window.open(location.href, "_blank"); } catch(e){}
+    const unlockBuf = audioCtx.createBuffer(1, 1, 22050);
+    const unlockSrc = audioCtx.createBufferSource();
+    unlockSrc.buffer = unlockBuf;
+    unlockSrc.connect(audioCtx.destination);
+    unlockSrc.start(0);
 
+    audioUnlocked = true;
+  } catch(e) {
+    console.error("audio unlock failed:", e);
+  }
+
+  /* Вибрация */
   try {
     if (navigator.vibrate) {
       navigator.vibrate([300,80,300,80,600,80,300,80,300,80,600,80,900,100,900,100,900]);
     }
   } catch(e){}
 
+  /* Фуллскрин */
   try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    await audioCtx.resume();
-    await loadScream();
-  } catch(e) {
-    SCREAM_BUF = null;
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(()=>{});
+    }
+  } catch(e){}
+
+  /* Грузим mp3 заранее, пока идут 3 секунды */
+  if (audioCtx) {
+    loadScream().catch(err => console.error("preload failed:", err));
   }
+
   setTimeout(triggerScream, 3000);
 }, {once:true});
 </script>
