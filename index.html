@@ -28,15 +28,22 @@
   #flash.on{animation:flashHit .12s ease-out}
   @keyframes flashHit{0%{opacity:.95}100%{opacity:0}}
   #gate{position:fixed;inset:0;z-index:40;background:#000;color:#00ff41;
-    font-family:'Courier New',monospace;display:flex;align-items:center;
-    justify-content:center;font-size:18px;letter-spacing:2px;text-align:center;padding:20px;}
+    font-family:'Courier New',monospace;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;font-size:18px;letter-spacing:2px;
+    text-align:center;padding:20px;}
+  #err{color:#ff3333;font-size:13px;margin-top:16px;max-width:90%;word-break:break-word;}
 </style>
 </head>
 <body>
 
 <div id="scream"><img id="screamImg" src="" alt=""></div>
 <div id="flash"></div>
-<div id="gate">НАЖМИ, ЧТОБЫ НАЧАТЬ</div>
+<div id="gate">
+  <div>НАЖМИ, ЧТОБЫ НАЧАТЬ</div>
+  <div id="err"></div>
+</div>
+
+<audio id="bgAudio" src="scream.mp3" loop preload="auto" playsinline webkit-playsinline x5-playsinline style="display:none"></audio>
 
 <script>
 /* 1. Блокировка ввода */
@@ -53,57 +60,31 @@ document.addEventListener('touchmove', e => e.preventDefault(), {passive:false})
 document.addEventListener('wheel', e => e.preventDefault(), {passive:false});
 window.addEventListener('scroll', () => window.scrollTo(0,0));
 
-/* 2. Файлы */
+/* 2. Файлы и проверка звука */
 const FACE_URL = "face.jpg";
 const SOUND_URL = "scream.mp3";
+const screamAudio = document.getElementById("bgAudio");
+const errBox = document.getElementById("err");
 
-/* 3. Аудио */
-let audioCtx = null;
-let SCREAM_BUF = null;
-let started = false;          // ключевой флаг: до тапа ничего не запускаем
-let audioUnlocked = false;
+let started = false;
+let audioReady = false;
 
-async function loadScream(){
-  const res = await fetch(SOUND_URL, {cache: "force-cache"});
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const ab = await res.arrayBuffer();
-  SCREAM_BUF = await audioCtx.decodeAudioData(ab);
+/* Проверяем, реально ли загрузился mp3 */
+function showErr(msg){
+  errBox.textContent = "ЗВУК: " + msg;
 }
+screamAudio.addEventListener("error", () => {
+  showErr("файл scream.mp3 не найден или не читается (код " + (screamAudio.error ? screamAudio.error.code : "?") + ")");
+});
+screamAudio.addEventListener("canplaythrough", () => {
+  audioReady = true;
+  errBox.textContent = "";
+});
+fetch(SOUND_URL, {method: "HEAD"}).then(r => {
+  if (!r.ok) showErr("scream.mp3 отдаёт HTTP " + r.status);
+}).catch(() => showErr("scream.mp3 недоступен по сети"));
 
-async function playScream(){
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") {
-    try { await audioCtx.resume(); } catch(e){}
-  }
-  if (!SCREAM_BUF) {
-    try { await loadScream(); } catch(e) { console.error("decode error:", e); return; }
-  }
-  if (!SCREAM_BUF) return;
-
-  const src = audioCtx.createBufferSource();
-  src.buffer = SCREAM_BUF;
-  src.loop = true;
-  src.loopEnd = SCREAM_BUF.duration;
-
-  const shaper = audioCtx.createWaveShaper();
-  const curve = new Float32Array(1024);
-  for (let i = 0; i < 1024; i++) {
-    const x = i / 512 - 1;
-    curve[i] = Math.tanh(x * 4);
-  }
-  shaper.curve = curve;
-
-  const g = audioCtx.createGain();
-  g.gain.value = 1.0;
-
-  src.connect(shaper).connect(g).connect(audioCtx.destination);
-  src.start();
-  src.stop(audioCtx.currentTime + 30);
-
-  try { navigator.vibrate && navigator.vibrate([260,60,260,60,700]); } catch(e){}
-}
-
-/* 4. Ловушка «назад» */
+/* 3. Ловушка «назад» */
 function lockHistory(){
   for (let i = 0; i < 50; i++) history.pushState({trap:Date.now()+i}, "", location.href);
 }
@@ -112,9 +93,7 @@ lockHistory();
 function retriggerIfNeeded(){
   lockHistory();
   window.scrollTo(0,0);
-
-  if (!started || !audioUnlocked) return;   // до тапа — выходим
-
+  if (!started) return;
   const s = document.getElementById("scream");
   if (s && !s.classList.contains("on")) triggerScream();
 }
@@ -130,15 +109,25 @@ window.addEventListener('beforeunload', (e) => {
   return "";
 });
 
-/* 5. Запуск скримера */
+/* 4. Запуск визуала + звук уже играет, просто поднимаем громкость */
 function triggerScream(){
   const s = document.getElementById("scream");
   const img = document.getElementById("screamImg");
   const f = document.getElementById("flash");
+
   img.src = FACE_URL;
   s.classList.add("on");
   f.classList.add("on");
-  playScream();
+
+  /* Звук уже запущен с volume=0 на тапе. Перезапускаем с начала и даём громкость */
+  try {
+    screamAudio.currentTime = 0;
+    screamAudio.volume = 1.0;
+    const p = screamAudio.play();
+    if (p && p.catch) p.catch(e => showErr("play(): " + e.message));
+  } catch(e) {
+    showErr(e.message);
+  }
 
   const vibTimer = setInterval(() => {
     try { navigator.vibrate([250,70,250,70,500]); } catch(e){}
@@ -150,47 +139,42 @@ function triggerScream(){
     document.body.style.background = "#000";
   }, 6000);
 
-  setTimeout(() => clearInterval(vibTimer), 30000);
+  setTimeout(() => {
+    try { screamAudio.pause(); } catch(e){}
+    clearInterval(vibTimer);
+  }, 30000);
 }
 
-/* 6. Тап по плашке */
+/* 5. Тап по плашке */
 const gate = document.getElementById("gate");
 gate.addEventListener("click", () => {
   if (started) return;
-  started = true;                 // теперь можно перезапускать при возврате
+  started = true;
   gate.remove();
 
-  /* Разлок звука строго синхронно */
+  /* ГЛАВНОЕ: запускаем аудио прямо в жесте, но с volume=0 (не muted!) */
   try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-
-    const unlockBuf = audioCtx.createBuffer(1, 1, 22050);
-    const unlockSrc = audioCtx.createBufferSource();
-    unlockSrc.buffer = unlockBuf;
-    unlockSrc.connect(audioCtx.destination);
-    unlockSrc.start(0);
-
-    audioUnlocked = true;
+    screamAudio.volume = 0.0;
+    screamAudio.currentTime = 0;
+    const p = screamAudio.play();
+    if (p && p.catch) p.catch(e => showErr("unlock play(): " + e.message));
   } catch(e) {
-    console.error("audio unlock failed:", e);
+    showErr(e.message);
   }
 
+  /* Вибрация */
   try {
     if (navigator.vibrate) {
       navigator.vibrate([300,80,300,80,600,80,300,80,300,80,600,80,900,100,900,100,900]);
     }
   } catch(e){}
 
+  /* Фуллскрин */
   try {
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(()=>{});
     }
   } catch(e){}
-
-  if (audioCtx) {
-    loadScream().catch(err => console.error("preload failed:", err));
-  }
 
   setTimeout(triggerScream, 3000);
 }, {once:true});
