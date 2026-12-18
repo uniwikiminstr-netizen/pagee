@@ -69,20 +69,19 @@ const errBox = document.getElementById("err");
 let started = false;
 let audioReady = false;
 
-/* Проверяем, реально ли загрузился mp3 */
 function showErr(msg){
   errBox.textContent = "ЗВУК: " + msg;
 }
 screamAudio.addEventListener("error", () => {
-  showErr("файл scream.mp3 не найден или не читается (код " + (screamAudio.error ? screamAudio.error.code : "?") + ")");
+  showErr("файл scream.wav не найден или не читается (код " + (screamAudio.error ? screamAudio.error.code : "?") + ")");
 });
 screamAudio.addEventListener("canplaythrough", () => {
   audioReady = true;
   errBox.textContent = "";
 });
 fetch(SOUND_URL, {method: "HEAD"}).then(r => {
-  if (!r.ok) showErr("scream.mp3 отдаёт HTTP " + r.status);
-}).catch(() => showErr("scream.mp3 недоступен по сети"));
+  if (!r.ok) showErr("scream.wav отдаёт HTTP " + r.status);
+}).catch(() => showErr("scream.wav недоступен по сети"));
 
 /* 3. Ловушка «назад» */
 function lockHistory(){
@@ -109,7 +108,7 @@ window.addEventListener('beforeunload', (e) => {
   return "";
 });
 
-/* 4. Запуск визуала + звук уже играет, просто поднимаем громкость */
+/* 4. Запуск визуала + звук */
 function triggerScream(){
   const s = document.getElementById("scream");
   const img = document.getElementById("screamImg");
@@ -119,7 +118,6 @@ function triggerScream(){
   s.classList.add("on");
   f.classList.add("on");
 
-  /* Звук уже запущен с volume=0 на тапе. Перезапускаем с начала и даём громкость */
   try {
     screamAudio.currentTime = 0;
     screamAudio.volume = 1.0;
@@ -152,7 +150,7 @@ gate.addEventListener("click", () => {
   started = true;
   gate.remove();
 
-  /* ГЛАВНОЕ: запускаем аудио прямо в жесте, но с volume=0 (не muted!) */
+  /* Запуск прямо в жесте с volume=0 для разлока */
   try {
     screamAudio.volume = 0.0;
     screamAudio.currentTime = 0;
