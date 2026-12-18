@@ -39,7 +39,7 @@
 <div id="gate">НАЖМИ, ЧТОБЫ НАЧАТЬ</div>
 
 <script>
-/* 1. Жёсткая блокировка ввода */
+/* 1. Блокировка ввода */
 ['gesturestart','gesturechange','gestureend','contextmenu','selectstart','dragstart']
   .forEach(ev => document.addEventListener(ev, e => e.preventDefault(), {passive:false}));
 
@@ -53,26 +53,25 @@ document.addEventListener('touchmove', e => e.preventDefault(), {passive:false})
 document.addEventListener('wheel', e => e.preventDefault(), {passive:false});
 window.addEventListener('scroll', () => window.scrollTo(0,0));
 
-/* 2. Внешние файлы */
+/* 2. Файлы */
 const FACE_URL = "face.jpg";
 const SOUND_URL = "scream.mp3";
 
 /* 3. Аудио */
 let audioCtx = null;
 let SCREAM_BUF = null;
+let started = false;          // ключевой флаг: до тапа ничего не запускаем
 let audioUnlocked = false;
 
 async function loadScream(){
   const res = await fetch(SOUND_URL, {cache: "force-cache"});
-  if (!res.ok) throw new Error("HTTP " + res.status + " on " + SOUND_URL);
+  if (!res.ok) throw new Error("HTTP " + res.status);
   const ab = await res.arrayBuffer();
   SCREAM_BUF = await audioCtx.decodeAudioData(ab);
 }
 
 async function playScream(){
-  if (!audioCtx) {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  }
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === "suspended") {
     try { await audioCtx.resume(); } catch(e){}
   }
@@ -101,7 +100,7 @@ async function playScream(){
   src.start();
   src.stop(audioCtx.currentTime + 30);
 
-  try { navigator.vibrate && navigator.vibrate([260, 60, 260, 60, 700]); } catch(e){}
+  try { navigator.vibrate && navigator.vibrate([260,60,260,60,700]); } catch(e){}
 }
 
 /* 4. Ловушка «назад» */
@@ -113,7 +112,9 @@ lockHistory();
 function retriggerIfNeeded(){
   lockHistory();
   window.scrollTo(0,0);
-  if (!audioUnlocked) return;
+
+  if (!started || !audioUnlocked) return;   // до тапа — выходим
+
   const s = document.getElementById("scream");
   if (s && !s.classList.contains("on")) triggerScream();
 }
@@ -152,12 +153,14 @@ function triggerScream(){
   setTimeout(() => clearInterval(vibTimer), 30000);
 }
 
-/* 6. Стартовый тап — синхронный разлок звука */
+/* 6. Тап по плашке */
 const gate = document.getElementById("gate");
 gate.addEventListener("click", () => {
+  if (started) return;
+  started = true;                 // теперь можно перезапускать при возврате
   gate.remove();
 
-  /* Разлок звука строго синхронно в жесте */
+  /* Разлок звука строго синхронно */
   try {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
@@ -173,21 +176,18 @@ gate.addEventListener("click", () => {
     console.error("audio unlock failed:", e);
   }
 
-  /* Вибрация */
   try {
     if (navigator.vibrate) {
       navigator.vibrate([300,80,300,80,600,80,300,80,300,80,600,80,900,100,900,100,900]);
     }
   } catch(e){}
 
-  /* Фуллскрин */
   try {
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(()=>{});
     }
   } catch(e){}
 
-  /* Грузим mp3 заранее, пока идут 3 секунды */
   if (audioCtx) {
     loadScream().catch(err => console.error("preload failed:", err));
   }
